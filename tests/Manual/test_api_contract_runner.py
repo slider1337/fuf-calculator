@@ -66,7 +66,7 @@ class FakeProvider:
 
     def get(self, path):
         if path.startswith("member/"):
-            return {"id": 1, "contact_details": {"id": 2}}
+            return {"id": 1, "contact_details": {"id": 2}, "related_members": []}
         if path.startswith("contact-details/"):
             return {"id": 2, "primary_email": "me@benna.me"}
         if path.startswith("calendar/"):

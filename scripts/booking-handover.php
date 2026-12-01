@@ -16,7 +16,7 @@ function handoverRows(PDO $db, string $sql): array
 {
     $query = $db->prepare($sql);
     $query->execute();
-    return $query->fetchAll(PDO::FETCH_ASSOC);
+    return array_values($query->fetchAll(PDO::FETCH_ASSOC));
 }
 $db->beginTransaction();
 $jobs = [];

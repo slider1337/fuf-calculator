@@ -55,7 +55,7 @@ return static function (): ContainerInterface {
         App\Application\MemberBookingService::class => autowire()->constructorParameter('displayDirectory', factory(static fn(ContainerInterface $c) => new App\Infrastructure\EasyVereinMemberDirectory(\App\Infrastructure\ContainerServices::get($c,App\Infrastructure\LocalTermCatalog::class)))),
         App\Application\TermCatalogService::class => autowire()->constructorParameter('client', DI\get(App\Infrastructure\LocalTermCatalog::class)),
         App\Infrastructure\EasyVereinTokenStore::class => factory(static fn() => App\Infrastructure\EasyVereinTokenStore::fromEnvironment()),
-        App\Infrastructure\EasyVereinApi::class => autowire(),
+        App\Infrastructure\EasyVereinApi::class => autowire()->constructorParameter('enabled', getenv('FUF_EASYVEREIN_HTTP_ENABLED') !== '0'),
         App\Application\Port\EasyVereinReadClient::class => autowire(App\Infrastructure\EasyVereinReadHttpClient::class),
         App\Application\Port\EasyVereinWriteClient::class => factory(static fn(ContainerInterface $c) => new App\Infrastructure\EasyVereinWriteHttpClient(\App\Infrastructure\ContainerServices::get($c,App\Application\Port\EasyVereinReadClient::class),\App\Infrastructure\ContainerServices::get($c,App\Infrastructure\EasyVereinApi::class),getenv('EASYVEREIN_WRITE_MODE') ?: 'off',\App\Infrastructure\ContainerServices::get($c,App\Infrastructure\ParticipationFeed::class))),
         App\Application\Port\ParticipationPort::class => autowire(App\Infrastructure\EasyVereinParticipationAdapter::class),

@@ -46,6 +46,11 @@ class ProxySplitTest(TestCase):
             if ' up ' in command:
                 self.assertTrue(command.endswith('up -d app worker'))
 
+    def test_worker_provider_http_disabled_without_disabling_web(self):
+        services = yaml.safe_load((ROOT / 'deploy/docker-compose.prod.yml').read_text())['services']
+        self.assertEqual(services['worker']['environment'].get('FUF_EASYVEREIN_HTTP_ENABLED'), '0')
+        self.assertNotIn('FUF_EASYVEREIN_HTTP_ENABLED', services['app']['environment'])
+
     def test_internal_http_and_explicit_trusted_network(self):
         caddy = (ROOT / 'deploy/Caddyfile').read_text()
         self.assertIn(':80 {', caddy)

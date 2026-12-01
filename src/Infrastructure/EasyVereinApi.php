@@ -8,11 +8,14 @@ use App\Application\AccessException;
 final readonly class EasyVereinApi
 {
     /** @param null|\Closure(string,string,string,?string):EasyVereinResponse $send */
-    public function __construct(private EasyVereinTokenStore $store, private ?ProviderRequestBudget $budget=null, private ?\Closure $send=null) {}
-    public function configured(): bool { return $this->store->configured(); }
+    public function __construct(private EasyVereinTokenStore $store, private ?ProviderRequestBudget $budget=null, private ?\Closure $send=null, private bool $enabled=true) {}
+    public function configured(): bool { return $this->enabled && $this->store->configured(); }
 
     public function request(string $method,string $url,?string $body=null): EasyVereinResponse
     {
+        if (!$this->enabled) {
+            throw new AccessException('provider_http_disabled', 503);
+        }
         if(!in_array($method,['GET','POST','PATCH'],true))throw new \InvalidArgumentException('Provider method is not allowed');
         if(!str_starts_with($url,'https://easyverein.com/api/v3.0/'))throw new \InvalidArgumentException('Provider origin is not allowed');
         return $this->store->locked(function()use($method,$url,$body): EasyVereinResponse {

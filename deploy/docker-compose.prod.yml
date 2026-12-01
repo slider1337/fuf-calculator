@@ -62,7 +62,9 @@ services:
         condition: service_completed_successfully
     volumes:
       - sqlite-data:/app/database
-    environment: *calculator-environment
+    environment:
+      <<: *calculator-environment
+      FUF_EASYVEREIN_HTTP_ENABLED: '0'
 
 networks:
   benna-web:

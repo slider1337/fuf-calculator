@@ -68,6 +68,19 @@ return static function (App $app): void {
     $app->delete('/api/trips/{id}/actual-expenses/{expenseId}', [ActualExpenseController::class, 'delete']);
     $app->get('/api/trips/{id}/settlement', [ActualExpenseController::class, 'settlement']);
 
+    // Once WordPress owns registrations, old clients must not enqueue work
+    // that no Calculator worker will ever claim.
+    $wordpressOwnsBookings = getenv('FUF_BOOKING_OWNER') === 'wordpress';
+    $wordpressBooking = static function (
+        \Psr\Http\Message\ServerRequestInterface $request,
+        \Psr\Http\Message\ResponseInterface $response
+    ): \Psr\Http\Message\ResponseInterface {
+        return \App\Infrastructure\Http\JsonResponder::write($response, [
+            'error' => 'easyverein_managed_by_wordpress',
+            'message' => 'Bitte die Anmeldung oder Terminänderung auf der FuF-Webseite öffnen.',
+        ], 409);
+    };
+
     $workflow = \App\Infrastructure\Http\Controller\WorkflowController::class;
     $app->get('/api/trips/{id:[0-9]+}/registration-mode', [$workflow, 'registrationMode']);
     $app->put('/api/trips/{id:[0-9]+}/registration-mode', [$workflow, 'changeRegistrationMode']);
@@ -79,16 +92,16 @@ return static function (App $app): void {
     $app->post('/api/trips/{id:[0-9]+}/planning-transfer/apply', [$workflow, 'planningApply']);
     $app->get('/api/trips/{id:[0-9]+}/term', [$workflow, 'term']);
     $app->get('/api/trips/{id:[0-9]+}/term/price-groups', [$workflow, 'priceGroups']);
-    $app->put('/api/trips/{id:[0-9]+}/term/price-groups/{groupId:[0-9]+}', [$workflow, 'savePriceGroup']);
+    $app->put('/api/trips/{id:[0-9]+}/term/price-groups/{groupId:[0-9]+}', $wordpressOwnsBookings ? $wordpressBooking : [$workflow, 'savePriceGroup']);
     $app->get('/api/trips/{id:[0-9]+}/term/updates', [$workflow, 'termUpdates']);
     $app->post('/api/trips/{id:[0-9]+}/term/updates/preview', [$workflow, 'termUpdatePreview']);
-    $app->post('/api/trips/{id:[0-9]+}/term/updates/save', [$workflow, 'termUpdateSave']);
-    $app->post('/api/trips/{id:[0-9]+}/term/updates/resolve', [$workflow, 'termUpdateResolve']);
-    $app->post('/api/trips/{id:[0-9]+}/term/updates/request', [$workflow, 'termUpdateRequest']);
+    $app->post('/api/trips/{id:[0-9]+}/term/updates/save', $wordpressOwnsBookings ? $wordpressBooking : [$workflow, 'termUpdateSave']);
+    $app->post('/api/trips/{id:[0-9]+}/term/updates/resolve', $wordpressOwnsBookings ? $wordpressBooking : [$workflow, 'termUpdateResolve']);
+    $app->post('/api/trips/{id:[0-9]+}/term/updates/request', $wordpressOwnsBookings ? $wordpressBooking : [$workflow, 'termUpdateRequest']);
     $app->put('/api/trips/{id:[0-9]+}/term/draft', [$workflow, 'draft']);
     $app->post('/api/trips/{id:[0-9]+}/term/review', [$workflow, 'review']);
-    $app->post('/api/trips/{id:[0-9]+}/term/request', [$workflow, 'request']);
-    $app->post('/api/trips/{id:[0-9]+}/term/resume', [$workflow, 'resume']);
+    $app->post('/api/trips/{id:[0-9]+}/term/request', $wordpressOwnsBookings ? $wordpressBooking : [$workflow, 'request']);
+    $app->post('/api/trips/{id:[0-9]+}/term/resume', $wordpressOwnsBookings ? $wordpressBooking : [$workflow, 'resume']);
     $app->post('/api/trips/{id:[0-9]+}/term/confirm-deleted', [$workflow, 'confirmDeletedTerm']);
     $app->post('/api/trips/{id:[0-9]+}/term/link', [$workflow, 'link']);
 
@@ -104,21 +117,21 @@ return static function (App $app): void {
     $app->get('/integration/v1/trips/{id:[0-9]+}/context', [$member, 'context']);
     $app->get('/integration/v1/trips/{id:[0-9]+}/bookings', [$member, 'list']);
     $app->get('/integration/v1/trips/{id:[0-9]+}/bookings/{bookingId:[0-9]+}', [$member, 'get']);
-    $app->post('/integration/v1/trips/{id:[0-9]+}/preview', [$member, 'preview']);
-    $app->post('/integration/v1/trips/{id:[0-9]+}/bookings', [$member, 'create']);
+    $app->post('/integration/v1/trips/{id:[0-9]+}/preview', $wordpressOwnsBookings ? $wordpressBooking : [$member, 'preview']);
+    $app->post('/integration/v1/trips/{id:[0-9]+}/bookings', $wordpressOwnsBookings ? $wordpressBooking : [$member, 'create']);
     $app->put('/integration/v1/trips/{id:[0-9]+}/bookings/{bookingId:[0-9]+}/answers', [$member, 'correct']);
-    $app->post('/integration/v1/trips/{id:[0-9]+}/bookings/{bookingId:[0-9]+}/cancel', [$member, 'cancel']);
+    $app->post('/integration/v1/trips/{id:[0-9]+}/bookings/{bookingId:[0-9]+}/cancel', $wordpressOwnsBookings ? $wordpressBooking : [$member, 'cancel']);
     $app->get('/api/trips/{id:[0-9]+}/member-settings', [$member, 'settings']);
     $app->put('/api/trips/{id:[0-9]+}/member-settings', [$member, 'configure']);
 
     $participation = \App\Infrastructure\Http\Controller\ParticipationController::class;
     $app->get('/api/trips/{id:[0-9]+}/participation-sync', [$participation, 'read']);
-    $app->post('/api/trips/{id:[0-9]+}/participation-sync/clarifications/{externalId:[0-9]+}/assign', [$participation, 'assign']);
-    $app->post('/api/trips/{id:[0-9]+}/participation-sync/persons/{personId:[0-9]+}/resolve', [$participation, 'resolvePerson']);
-    $app->post('/api/trips/{id:[0-9]+}/participation-sync/reconcile', [$participation, 'reconcile']);
-    $app->post('/api/trips/{id:[0-9]+}/participation-sync/acknowledge', [$participation, 'acknowledge']);
-    $app->post('/api/trips/{id:[0-9]+}/participation-sync/jobs/{jobId:[0-9]+}/retry', [$participation, 'retry']);
-    $app->post('/api/trips/{id:[0-9]+}/bookings/{bookingId:[0-9]+}/participations', [$participation, 'request']);
+    $app->post('/api/trips/{id:[0-9]+}/participation-sync/clarifications/{externalId:[0-9]+}/assign', $wordpressOwnsBookings ? $wordpressBooking : [$participation, 'assign']);
+    $app->post('/api/trips/{id:[0-9]+}/participation-sync/persons/{personId:[0-9]+}/resolve', $wordpressOwnsBookings ? $wordpressBooking : [$participation, 'resolvePerson']);
+    $app->post('/api/trips/{id:[0-9]+}/participation-sync/reconcile', $wordpressOwnsBookings ? $wordpressBooking : [$participation, 'reconcile']);
+    $app->post('/api/trips/{id:[0-9]+}/participation-sync/acknowledge', $wordpressOwnsBookings ? $wordpressBooking : [$participation, 'acknowledge']);
+    $app->post('/api/trips/{id:[0-9]+}/participation-sync/jobs/{jobId:[0-9]+}/retry', $wordpressOwnsBookings ? $wordpressBooking : [$participation, 'retry']);
+    $app->post('/api/trips/{id:[0-9]+}/bookings/{bookingId:[0-9]+}/participations', $wordpressOwnsBookings ? $wordpressBooking : [$participation, 'request']);
 
     $booking = \App\Infrastructure\Http\Controller\BookingController::class;
     $app->get('/api/trips/{id:[0-9]+}/booking-options', [$booking, 'options']);

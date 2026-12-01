@@ -118,8 +118,23 @@ jobs:
             export FUF_IMAGE_TAG=${{ github.sha }}
             docker pull ghcr.io/${{ github.repository }}:$FUF_IMAGE_TAG
 
+            # Keep technical IDs in a private host file. An unresolved legacy job
+            # must be reconciled before replacing its only writer.
+            inventory() {
+              docker compose --env-file .env --env-file proxy.env -f docker-compose.prod.yml run --rm --no-deps -T app php scripts/booking-handover.php > booking-handover.tmp
+              result=$?
+              mv booking-handover.tmp booking-handover.json
+              return "$result"
+            }
+            inventory || { echo "Übergabe prüfen: /opt/fuf-calculator/booking-handover.json"; exit 1; }
+
             # Stop all writers and create a consistent backup before migration.
             docker compose --env-file .env --env-file proxy.env -f docker-compose.prod.yml stop app worker
+            if ! inventory; then
+              docker compose --env-file .env --env-file proxy.env -f docker-compose.prod.yml start app worker
+              echo "Offene Aufträge beim Anhalten erkannt. Vorherigen Stand wieder gestartet."
+              exit 1
+            fi
             docker compose --env-file .env --env-file proxy.env -f docker-compose.prod.yml run --rm --no-deps app php scripts/backup.php
 
             # Run database migrations using the new image (one-shot, shares the DB volume)

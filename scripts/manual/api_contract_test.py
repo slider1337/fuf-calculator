@@ -276,6 +276,21 @@ class LiveCheck:
         row = self.provider.get("event/" + event + "/?query={id,note,prologue}")
         require(row.get("note") == self.marker and self.marker in row.get("prologue", ""),
                 "event_update_not_persisted")
+        # Exercise the free-event endpoint before adding any price groups.
+        free = self.create("participation", {"participation_event": int(event),
+            "participation_address": int(contact), "description": self.marker, "state": 1})
+        free_path = "participation/" + free + "/"
+        previous = None
+        for state in (1, 0, 1):
+            if previous is not None:
+                self.provider.call("PATCH", free_path, {"state": state})
+            saved = self.provider.get(free_path + "?query={id,participation_event,description,state}")
+            require(reference(saved) == free and reference(saved.get("participation_event")) == event
+                    and saved.get("description") == self.marker and saved.get("state") == state,
+                    "free_participation_state_not_persisted")
+            previous = state
+        self.delete("participation", free)
+
         group = self.create("price-group", {"event": int(event), "name": "API Test Erwachsene",
                             "description": self.marker, "selling_price": 1.25, "pieces": -1,
                             "maximum_pieces_per_participation": 1})
@@ -289,7 +304,7 @@ class LiveCheck:
         guest = self.create("participation", {**body, "is_companion": True,
                             "companion_name": self.marker, "parent": int(parent)}, endpoint)
         for rid, companion in ((parent, False), (guest, True)):
-            row = self.provider.get("participation/" + rid + "/?query={id,participation_event,participation_address,description,state,is_companion,parent,companion_name,participation_price_groups{price_group,pieces}}")
+            row = self.provider.get("participation/" + rid + "/?query={id,participation_event,participation_address,description,state,is_companion,parent,companion_name,participation_price_groups{id,price_group,pieces}}")
             require(reference(row) == rid and reference(row.get("participation_event")) == event
                     and reference(row.get("participation_address")) == contact
                     and row.get("description") == self.marker and row.get("state") == 1
@@ -299,6 +314,16 @@ class LiveCheck:
             if companion:
                 require(reference(row.get("parent")) == parent and row.get("companion_name") == self.marker,
                         "guest_parent_contract")
+        if not failures:
+            replacement = self.create("price-group", {"event": int(event), "name": "API Test Wechsel",
+                "description": self.marker, "selling_price": 1.25, "pieces": -1,
+                "maximum_pieces_per_participation": 1})
+            detail = "participation/" + parent + "/?query={id,participation_price_groups{id,price_group,pieces}}"
+            assignment = self.provider.get(detail)["participation_price_groups"][0]
+            self.provider.call("PATCH", "participation-price-group/" + reference(assignment) + "/",
+                               {"price_group": int(replacement)})
+            require(self.check_participation_price(self.provider.get(detail), replacement, False),
+                    "price_assignment_change_not_persisted")
         for rid in (guest, parent):
             self.provider.call("PATCH", "participation/" + rid + "/", {"state": 0})
             require(self.provider.get("participation/" + rid + "/?query={id,state}").get("state") == 0,

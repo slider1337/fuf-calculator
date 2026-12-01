@@ -94,9 +94,6 @@ jobs:
           MAIL_FROM: ${{ vars.MAIL_FROM }}
           EASYVEREIN_CLIENT_ID: ${{ vars.EASYVEREIN_CLIENT_ID }}
           EASYVEREIN_CLIENT_SECRET: ${{ secrets.EASYVEREIN_CLIENT_SECRET }}
-          EASYVEREIN_API_TOKEN: ${{ secrets.EASYVEREIN_API_TOKEN }}
-          EASYVEREIN_WRITE_MODE: ${{ vars.EASYVEREIN_WRITE_MODE }}
-          EASYVEREIN_REQUESTS_PER_MINUTE: ${{ vars.EASYVEREIN_REQUESTS_PER_MINUTE }}
           MAIL_DELIVERY_MODE: ${{ vars.MAIL_DELIVERY_MODE }}
           FUF_INTEGRATION_AUDIENCE: ${{ vars.FUF_INTEGRATION_AUDIENCE }}
           FUF_INTEGRATION_SERVICES: ${{ secrets.FUF_INTEGRATION_SERVICES }}
@@ -108,7 +105,7 @@ jobs:
           host: ${{ vars.DEPLOY_HOST }}
           username: ${{ vars.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
-          envs: APP_URL,MAILER_DSN,MAIL_FROM,EASYVEREIN_CLIENT_ID,EASYVEREIN_CLIENT_SECRET,EASYVEREIN_API_TOKEN,EASYVEREIN_WRITE_MODE,EASYVEREIN_REQUESTS_PER_MINUTE,MAIL_DELIVERY_MODE,FUF_INTEGRATION_AUDIENCE,FUF_INTEGRATION_SERVICES,FUF_WORKER_BATCH,FUF_WORKER_INTERVAL,FUF_RECONCILE_ACTOR_ID,FUF_RECONCILE_INTERVAL
+          envs: APP_URL,MAILER_DSN,MAIL_FROM,EASYVEREIN_CLIENT_ID,EASYVEREIN_CLIENT_SECRET,MAIL_DELIVERY_MODE,FUF_INTEGRATION_AUDIENCE,FUF_INTEGRATION_SERVICES,FUF_WORKER_BATCH,FUF_WORKER_INTERVAL,FUF_RECONCILE_ACTOR_ID,FUF_RECONCILE_INTERVAL
           script: |
             set -e
             cd /opt/fuf-calculator
@@ -131,10 +128,8 @@ jobs:
             # Restart with new image
             docker compose --env-file .env --env-file proxy.env -f docker-compose.prod.yml up -d app worker
 
-            # Confirm the patched runtime in both running services.
-            for service in app worker; do
-              docker compose --env-file .env --env-file proxy.env -f docker-compose.prod.yml exec -T "$service" php -r 'echo PHP_VERSION, PHP_EOL; if (PHP_VERSION_ID < 80427 || PHP_VERSION_ID >= 80500) exit(1);'
-            done
+            # The WordPress-owned transfer worker exits immediately.
+            docker compose --env-file .env --env-file proxy.env -f docker-compose.prod.yml exec -T app php -r 'echo PHP_VERSION, PHP_EOL; if (PHP_VERSION_ID < 80427 || PHP_VERSION_ID >= 80500) exit(1);'
 
             # Read-only sync diagnostics; never make provider calls during deployment verification.
             docker compose --env-file .env --env-file proxy.env -f docker-compose.prod.yml exec -T app php scripts/sync-health.php

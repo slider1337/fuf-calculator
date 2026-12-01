@@ -23,7 +23,7 @@ class ComposeDiscoveryTest(unittest.TestCase):
         self.assertEqual(app['environment']['VIRTUAL_PORT'], '80')
         self.assertEqual(app['environment']['EASYVEREIN_API_TOKEN'], 'fixture-only')
         self.assertEqual(worker['environment']['EASYVEREIN_API_TOKEN'], 'fixture-only')
-        self.assertEqual(worker['environment'], {k: v for k, v in app['environment'].items()
+        self.assertEqual(worker['environment'], {'FUF_EASYVEREIN_HTTP_ENABLED': '0'} | {k: v for k, v in app['environment'].items()
                                                 if k not in ['VIRTUAL_HOST', 'VIRTUAL_PORT', 'ACME_HOST']})
         self.assertFalse(set(migrate['environment']) & {'VIRTUAL_HOST', 'VIRTUAL_PORT', 'ACME_HOST'})
         self.assertEqual(cfg['volumes']['sqlite-data']['name'], 'fuf-calculator_sqlite-data')

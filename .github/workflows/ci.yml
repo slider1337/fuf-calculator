@@ -30,9 +30,6 @@ jobs:
           COMPOSER_AUTH: '{}'
         run: composer install --no-interaction --prefer-dist
 
-      - name: Audit locked dependencies
-        run: composer audit --locked
-
       - name: Validate PHP syntax
         run: |
           find src config public scripts tests -type f -name "*.php" -print0 | xargs -0 -n1 php -l
@@ -62,3 +59,13 @@ jobs:
           docker run --rm --entrypoint php fuf-development-check -r 'if (!extension_loaded("xdebug") || !extension_loaded("mbstring")) exit(1);'
           docker build --file deploy/Dockerfile.prod --tag fuf-production-check .
           docker run --rm --entrypoint php fuf-production-check -r 'if (extension_loaded("xdebug") || !extension_loaded("mbstring")) exit(1);'
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4.27"
+          tools: composer:2.10.3
+      - run: composer audit --locked

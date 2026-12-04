@@ -24,7 +24,7 @@ final readonly class ParticipationService {
   $conflicts=$o?json_decode(Input::text($o['conflicts_json']),true,512,JSON_THROW_ON_ERROR):[];
   if(!is_array($conflicts))throw new \LogicException('Invalid saved conflicts');
   $conflicts=array_values(array_filter($conflicts,static fn($c)=>is_array($c)&&is_string($c['field']??null)&&($c['field']==='groups'||($canView&&str_starts_with($c['field'],'person:')))));
-  return ['blockedReason'=>($this->store->link($trip)===null?'confirmed_term_required':$this->external->blockedReason()),'priceGroups'=>$this->store->link($trip)['data']['groups']??[],'jobs'=>$jobs,'observation'=>$o?['revision'=>(int)$o['revision'],'observedAt'=>$o['observed_at'],'conflicts'=>$conflicts]:null,'clarifications'=>$cases,'participants'=>$canView?($snapshot['participants']??[]):[],'guestsAllowed'=>$snapshot['guestsAllowed']??false];
+  return ['manualImportOnly'=>getenv('FUF_BOOKING_OWNER') === 'wordpress','blockedReason'=>($this->store->link($trip)===null?'confirmed_term_required':$this->external->blockedReason()),'priceGroups'=>$this->store->link($trip)['data']['groups']??[],'jobs'=>$jobs,'observation'=>$o?['revision'=>(int)$o['revision'],'observedAt'=>$o['observed_at'],'conflicts'=>$conflicts]:null,'clarifications'=>$cases,'participants'=>$canView?($snapshot['participants']??[]):[],'guestsAllowed'=>$snapshot['guestsAllowed']??false];
  }
  /**
   * Shared Calculator read model. Page views reuse it; workers still read fresh before writing.
@@ -115,6 +115,23 @@ final readonly class ParticipationService {
    $this->store->markPending($j['participant_id']);$this->refresh((int)$j['registration_id']);
    $this->policy->audit('participation.retry','trip',$trip,'job='.$jobId);
   });return $this->read($trip);
+ }
+ /** @return array<array-key,mixed> */
+ public function importParticipants(int $trip, ParticipationPort $reader): int {
+  $this->policy->trip($trip, 'registration.manage', true);
+  $this->policy->trip($trip, 'term.manage');
+  $this->policy->requireRegistrationMode($trip, 'easyverein');
+  $event = ($this->store->link($trip) ?? throw new AccessException('confirmed_term_required',409))['externalId'];
+  $snapshot = $reader->snapshot($event);
+  $this->validateSnapshot($snapshot, $event);
+  return $this->policy->writeTrip($trip, 'registration.manage', function () use ($trip,$event,$snapshot): int {
+   $this->policy->trip($trip, 'term.manage');
+   $this->policy->requireRegistrationMode($trip, 'easyverein');
+   if (($this->store->link($trip)['externalId'] ?? null) !== $event) { throw new AccessException('term_changed',409); }
+   $importer = new ExternalParticipationImporter($this->store,$this->bookings);
+   foreach ($snapshot['participants'] as $person) { $importer->import($trip,$person,$this->policy->actorId()); }
+   return count($snapshot['participants']);
+  });
  }
  /** @return array<array-key,mixed> */
  public function reconcile(int $trip,bool $allowRecent=false): array {

@@ -74,6 +74,10 @@ class FakeProvider:
         return self.call("GET", path)[1]
 
     def rows(self, resource, **query):
+        if resource == "member":
+            if str(query.get("contact_details", "2")) == "2":
+                yield {"id": 1, "contact_details": {"id": 2}}
+            return
         for row in list(self.data[resource].values()):
             if "participation_event" in query and str(row["participation_event"]) != str(query["participation_event"]):
                 continue

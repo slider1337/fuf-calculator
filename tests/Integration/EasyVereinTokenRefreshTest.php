@@ -11,6 +11,24 @@ final class EasyVereinTokenRefreshTest extends TestCase
     protected function setUp(): void { $this->dir=sys_get_temp_dir().'/fuf-token-'.bin2hex(random_bytes(8));mkdir($this->dir,0700); }
     protected function tearDown(): void { foreach(glob($this->dir.'/*')?:[] as $file)unlink($file);rmdir($this->dir); }
 
+    public function testDisabledClientNeverContactsProvider(): void
+    {
+        $store = new EasyVereinTokenStore($this->dir.'/easyverein-token.json', 'fixture');
+        $api = new EasyVereinApi($store, null, static function (): never {
+            self::fail('Disabled worker reached the provider transport');
+        }, false);
+        self::assertFalse($api->configured());
+        foreach (['GET', 'POST', 'PATCH'] as $method) {
+            try {
+                $api->request($method, 'https://easyverein.com/api/v3.0/participation/');
+                self::fail('Disabled worker accepted a provider request');
+            } catch (\App\Application\AccessException $error) {
+                self::assertSame('easyverein_managed_by_wordpress', $error->error);
+            }
+        }
+        self::assertSame([], glob($this->dir.'/*'));
+    }
+
     public function testCurlHeaderRefreshRegression(): void
     {
         $command=[PHP_BINARY,'-c',php_ini_loaded_file(),__DIR__.'/../fixtures/easyverein-token-wire.php',dirname(__DIR__,2),$this->dir.'/easyverein-token.json'];

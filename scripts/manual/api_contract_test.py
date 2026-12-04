@@ -253,8 +253,9 @@ class LiveCheck:
 
     def run(self):
         calendar = reference(self.env["FUF_TEST_CALENDAR_ID"])
-        member = self.provider.get("member/" + reference(self.env["FUF_TEST_MEMBER_ID"]) + "/?query={id,contact_details{id}}")
+        member = self.provider.get("member/" + reference(self.env["FUF_TEST_MEMBER_ID"]) + "/?query={id,contact_details{id},related_members{id,related_member,editable_by_related_members,contact_details{id}}}")
         require(reference(member) == self.env["FUF_TEST_MEMBER_ID"], "test_member_mismatch")
+        require(isinstance(member.get("related_members"), list), "managed_members_unavailable")
         contact = reference(member.get("contact_details"))
         address = self.provider.get("contact-details/" + contact + "/?query={id,primary_email}")
         require(reference(address) == contact and str(address.get("primary_email", "")).strip().lower() == "me@benna.me",
@@ -276,6 +277,21 @@ class LiveCheck:
         row = self.provider.get("event/" + event + "/?query={id,note,prologue}")
         require(row.get("note") == self.marker and self.marker in row.get("prologue", ""),
                 "event_update_not_persisted")
+        # Exercise the free-event endpoint before adding any price groups.
+        free = self.create("participation", {"participation_event": int(event),
+            "participation_address": int(contact), "description": self.marker, "state": 1})
+        free_path = "participation/" + free + "/"
+        previous = None
+        for state in (1, 0, 1):
+            if previous is not None:
+                self.provider.call("PATCH", free_path, {"state": state})
+            saved = self.provider.get(free_path + "?query={id,participation_event,description,state}")
+            require(reference(saved) == free and reference(saved.get("participation_event")) == event
+                    and saved.get("description") == self.marker and saved.get("state") == state,
+                    "free_participation_state_not_persisted")
+            previous = state
+        self.delete("participation", free)
+
         group = self.create("price-group", {"event": int(event), "name": "API Test Erwachsene",
                             "description": self.marker, "selling_price": 1.25, "pieces": -1,
                             "maximum_pieces_per_participation": 1})
@@ -289,7 +305,7 @@ class LiveCheck:
         guest = self.create("participation", {**body, "is_companion": True,
                             "companion_name": self.marker, "parent": int(parent)}, endpoint)
         for rid, companion in ((parent, False), (guest, True)):
-            row = self.provider.get("participation/" + rid + "/?query={id,participation_event,participation_address,description,state,is_companion,parent,companion_name,participation_price_groups{price_group,pieces}}")
+            row = self.provider.get("participation/" + rid + "/?query={id,participation_event,participation_address,description,state,is_companion,parent,companion_name,participation_price_groups{id,price_group,pieces}}")
             require(reference(row) == rid and reference(row.get("participation_event")) == event
                     and reference(row.get("participation_address")) == contact
                     and row.get("description") == self.marker and row.get("state") == 1
@@ -299,6 +315,28 @@ class LiveCheck:
             if companion:
                 require(reference(row.get("parent")) == parent and row.get("companion_name") == self.marker,
                         "guest_parent_contract")
+        # Use the same contact/event scope as WordPress when recovering a lost write.
+        scoped = list(self.provider.rows("participation", participation_address=contact,
+            participation_event=event, query="{id,participation_address,participation_event,state,is_companion,companion_name,parent,participation_price_groups{id,participation,price_group,pieces}}"))
+        require(sorted(reference(item) for item in scoped) == sorted([parent, guest]),
+                "family_readback_not_unique")
+        for item in scoped:
+            require(reference(item.get("participation_address")) == contact
+                    and reference(item.get("participation_event")) == event, "family_readback_wrong_scope")
+        stock = self.provider.get("price-group/" + group + "/?query={id,event,pieces,maximum_pieces_per_participation}")
+        require(reference(stock) == group and reference(stock.get("event")) == event
+                and decimal_equals(stock.get("pieces"), "-1")
+                and decimal_equals(stock.get("maximum_pieces_per_participation"), "1"), "price_group_capacity_contract")
+        if not failures:
+            replacement = self.create("price-group", {"event": int(event), "name": "API Test Wechsel",
+                "description": self.marker, "selling_price": 1.25, "pieces": -1,
+                "maximum_pieces_per_participation": 1})
+            detail = "participation/" + parent + "/?query={id,participation_price_groups{id,price_group,pieces}}"
+            assignment = self.provider.get(detail)["participation_price_groups"][0]
+            self.provider.call("PATCH", "participation-price-group/" + reference(assignment) + "/",
+                               {"price_group": int(replacement)})
+            require(self.check_participation_price(self.provider.get(detail), replacement, False),
+                    "price_assignment_change_not_persisted")
         for rid in (guest, parent):
             self.provider.call("PATCH", "participation/" + rid + "/", {"state": 0})
             require(self.provider.get("participation/" + rid + "/?query={id,state}").get("state") == 0,

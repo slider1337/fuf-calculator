@@ -1,6 +1,9 @@
 <?php
 
 declare(strict_types=1);
+if (getenv('FUF_BOOKING_OWNER') === 'wordpress') {
+    exit(0);
+}
 require __DIR__.'/../vendor/autoload.php';
 $container=\App\Infrastructure\ContainerServices::create();
 $worker=\App\Infrastructure\ContainerServices::get($container,\App\Application\TermWorker::class);

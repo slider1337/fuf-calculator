@@ -34,12 +34,21 @@ class FakeProvider:
             self.data[resource][rid] = {"id": rid, **body}
             if resource == "participation":
                 self.data[resource][rid].setdefault("is_companion", False)
+                for assignment in self.data[resource][rid].get("participation_price_groups", []):
+                    assignment["id"] = self.next_id + 1000
             if self.fail_post == resource:
                 raise runner.CheckFailed("http_outcome_unknown")
             return 201, dict(self.data[resource][rid])
         if method == "PATCH":
             if self.fail_patch:
                 raise runner.CheckFailed("injected_patch_failure")
+            if resource == "participation-price-group":
+                for person in self.data["participation"].values():
+                    for assignment in person.get("participation_price_groups", []):
+                        if str(assignment["id"]) == rid:
+                            assignment.update(body)
+                            return 200, dict(assignment)
+                raise AssertionError("Unknown assignment")
             self.data[resource][rid].update(body)
             return 200, dict(self.data[resource][rid])
         if method == "DELETE":
@@ -57,7 +66,7 @@ class FakeProvider:
 
     def get(self, path):
         if path.startswith("member/"):
-            return {"id": 1, "contact_details": {"id": 2}}
+            return {"id": 1, "contact_details": {"id": 2}, "related_members": []}
         if path.startswith("contact-details/"):
             return {"id": 2, "primary_email": "me@benna.me"}
         if path.startswith("calendar/"):
@@ -108,7 +117,7 @@ class RunnerTest(unittest.TestCase):
         self.assertFalse(self.path.exists())
         self.assertTrue(all(not rows for rows in self.provider.data.values()))
         self.assertEqual([("participation", str(people[1]["id"])),
-                          ("participation", str(people[0]["id"]))], self.provider.deleted[:2])
+                          ("participation", str(people[0]["id"]))], self.provider.deleted[1:3])
 
     def test_partial_run_failure_still_cleans_created_event(self):
         self.provider.fail_patch = True
@@ -141,7 +150,7 @@ class RunnerTest(unittest.TestCase):
         with self.assertRaisesRegex(runner.CheckFailed, "cleanup_participations_failed"):
             self.check.cleanup()
         self.assertTrue(self.path.exists())
-        self.assertEqual(2, len(self.provider.deleted))
+        self.assertEqual(3, len(self.provider.deleted))
         self.assertTrue(self.provider.data["event"])
         self.provider.fail_delete = None
         self.check.cleanup()
@@ -153,7 +162,7 @@ class RunnerTest(unittest.TestCase):
             "id": 99, "participation_event": self.journal.data["event"], "description": "foreign"}
         with self.assertRaisesRegex(runner.CheckFailed, "foreign_child"):
             self.check.cleanup()
-        self.assertEqual([], self.provider.deleted)
+        self.assertEqual(1, len(self.provider.deleted))
         self.assertTrue(self.path.exists())
 
     def test_foreign_event_prevents_deletion(self):
@@ -161,7 +170,7 @@ class RunnerTest(unittest.TestCase):
         self.provider.data["event"][self.journal.data["event"]]["note"] = "foreign"
         with self.assertRaisesRegex(runner.CheckFailed, "ownership_unproven"):
             self.check.cleanup()
-        self.assertEqual([], self.provider.deleted)
+        self.assertEqual(1, len(self.provider.deleted))
 
     def test_unknown_post_with_no_proven_event_keeps_journal(self):
         self.journal.data["event_post_pending"] = True

@@ -21,8 +21,12 @@ function handoverRows(PDO $db, string $sql): array
 $db->beginTransaction();
 $jobs = [];
 foreach (['participation_jobs', 'sync_jobs', 'term_update_jobs'] as $table) {
+    // resolveUnknown() records the operator's final decision as a conflict.
+    $unresolved = $table === 'term_update_jobs'
+        ? " AND NOT (status='conflict' AND error_code IS 'term_update_resolved' AND completed_at IS NOT NULL)"
+        : '';
     $jobs[$table] = handoverRows($db, "SELECT id, trip_id, status FROM $table
-        WHERE status <> 'succeeded'
+        WHERE status <> 'succeeded'$unresolved
         ORDER BY trip_id,id");
 }
 $links = handoverRows($db, 'SELECT trip_id,external_id FROM external_event_links ORDER BY trip_id');
@@ -34,4 +38,9 @@ $db->commit();
 $open = array_sum(array_map('count', $jobs));
 echo json_encode(['openCount' => $open, 'jobs' => $jobs, 'eventLinks' => $links,
     'participationLinks' => $people], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT), PHP_EOL;
+if ($open > 0) {
+    foreach ($jobs as $table => $rows) {
+        fprintf(STDERR, "%s: %d offene Aufträge\n", $table, count($rows));
+    }
+}
 exit($open === 0 ? 0 : 2);

@@ -116,7 +116,6 @@ final readonly class ParticipationService {
    $this->policy->audit('participation.retry','trip',$trip,'job='.$jobId);
   });return $this->read($trip);
  }
- /** @return array<array-key,mixed> */
  public function importParticipants(int $trip, ParticipationPort $reader): int {
   $this->policy->trip($trip, 'registration.manage', true);
   $this->policy->trip($trip, 'term.manage');

@@ -257,6 +257,12 @@ class LiveCheck:
         require(reference(member) == self.env["FUF_TEST_MEMBER_ID"], "test_member_mismatch")
         require(isinstance(member.get("related_members"), list), "managed_members_unavailable")
         contact = reference(member.get("contact_details"))
+        matches = list(self.provider.rows("member", contact_details=contact, query="{id,contact_details{id}}"))
+        require(len(matches) == 1 and reference(matches[0]) == reference(member)
+                and reference(matches[0].get("contact_details")) == contact, "import_contact_member_mismatch")
+        sample = next(iter(self.provider.rows("member", query="{id,contact_details{id}}")), None)
+        require(sample is not None and reference(sample) and reference(sample.get("contact_details")),
+                "import_member_collection_shape")
         address = self.provider.get("contact-details/" + contact + "/?query={id,primary_email}")
         require(reference(address) == contact and str(address.get("primary_email", "")).strip().lower() == "me@benna.me",
                 "test_contact_email_must_be_me_at_benna_me")
@@ -316,6 +322,9 @@ class LiveCheck:
                 require(reference(row.get("parent")) == parent and row.get("companion_name") == self.marker,
                         "guest_parent_contract")
         # Use the same contact/event scope as WordPress when recovering a lost write.
+        roster = self.provider.rows("participation", participation_event=event,
+            query="{id,participation_event,participation_address{id,name,date_of_birth},state,is_companion,companion_name,parent,description,participation_price_groups{id,participation,price_group,pieces}}")
+        require(sorted(reference(item) for item in roster) == sorted([parent, guest]), "import_event_roster_mismatch")
         scoped = list(self.provider.rows("participation", participation_address=contact,
             participation_event=event, query="{id,participation_address,participation_event,state,is_companion,companion_name,parent,participation_price_groups{id,participation,price_group,pieces}}"))
         require(sorted(reference(item) for item in scoped) == sorted([parent, guest]),

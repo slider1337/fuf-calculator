@@ -58,6 +58,14 @@ return static function (): ContainerInterface {
         App\Infrastructure\EasyVereinApi::class => autowire()->constructorParameter('enabled', getenv('FUF_BOOKING_OWNER') !== 'wordpress'),
         App\Application\Port\EasyVereinReadClient::class => autowire(App\Infrastructure\EasyVereinReadHttpClient::class),
         App\Application\Port\EasyVereinWriteClient::class => factory(static fn(ContainerInterface $c) => new App\Infrastructure\EasyVereinWriteHttpClient(\App\Infrastructure\ContainerServices::get($c,App\Application\Port\EasyVereinReadClient::class),\App\Infrastructure\ContainerServices::get($c,App\Infrastructure\EasyVereinApi::class),getenv('EASYVEREIN_WRITE_MODE') ?: 'off',\App\Infrastructure\ContainerServices::get($c,App\Infrastructure\ParticipationFeed::class))),
+        App\Infrastructure\Http\Controller\ParticipationController::class => autowire()->constructorParameter('importReader', factory(static function (ContainerInterface $c): App\Infrastructure\EasyVereinParticipationAdapter {
+            $api = new App\Infrastructure\EasyVereinApi(
+                App\Infrastructure\ContainerServices::get($c, App\Infrastructure\EasyVereinTokenStore::class),
+                App\Infrastructure\ContainerServices::get($c, App\Infrastructure\ProviderRequestBudget::class)
+            );
+            $reads = new App\Infrastructure\EasyVereinReadHttpClient($api);
+            return new App\Infrastructure\EasyVereinParticipationAdapter(new App\Infrastructure\EasyVereinWriteHttpClient($reads, $api, 'off'), false);
+        })),
         App\Application\Port\ParticipationPort::class => autowire(App\Infrastructure\EasyVereinParticipationAdapter::class),
         App\Application\Port\AccessRepositoryInterface::class => autowire(App\Infrastructure\Persistence\SqliteAccessRepository::class),
         App\Application\Port\ActorInterface::class => autowire(App\Infrastructure\Http\Auth\SessionActor::class),

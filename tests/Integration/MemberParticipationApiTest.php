@@ -99,6 +99,20 @@ final class MemberParticipationApiTest extends ApiTestCase {
  private function payload(int $n=4): array {return ['operationKey'=>bin2hex(random_bytes(10)),'versionId'=>null,'priceRevision'=>'r1','confirmed'=>true,'persons'=>array_map(fn($id)=>['memberReference'=>(string)$id,'priceGroupId'=>'21','expectedPrice'=>'12'],array_slice([11,12,13,14],0,$n)),'answers'=>[]];}
  private function create(?array $p=null): array {return $this->call('POST',"/integration/v1/trips/{$this->trip}/bookings",$p??$this->payload(),202);}
  private function worker(int $limit=10): void {$w=$this->app->getContainer()->get(ParticipationWorker::class);for($i=0;$i<$limit&&$w->runOne();$i++) {}}
+ public function testManualParticipantImportUsesStoredEventAndCreatesNoTransferJobs(): void {
+  $_SESSION['user_id']=1;
+  $c=$this->app->getContainer();
+  $c->set(\App\Infrastructure\Http\Controller\ParticipationController::class,\DI\autowire()->constructorParameter('importReader',\DI\get(ParticipationPort::class)));
+  $this->provider->rows['700']=$this->oldProviderPerson();
+  $path="/api/trips/{$this->trip}/participation-import";
+  foreach ([1,2] as $attempt) {
+   $r=$this->dispatch('POST',$path,[]);
+   self::assertSame(200,$r->getStatusCode(),(string)$r->getBody());
+   self::assertSame(['processed'=>1],json_decode((string)$r->getBody(),true));
+  }
+  self::assertSame(1,(int)$this->db->query("SELECT COUNT(*) FROM registration_participants WHERE external_reference='700'")->fetchColumn());
+  self::assertSame(0,(int)$this->db->query('SELECT COUNT(*) FROM participation_jobs')->fetchColumn());
+ }
  public function testGroupOrderingFormattingAndAddedLabelsDoNotCreateFalseDeviation():void {
   $q=$this->db->query('SELECT external_json FROM external_event_links WHERE trip_id='.$this->trip)->fetchColumn();$d=json_decode($q,true);$d['groups']=[['id'=>'21','price'=>'12.00'],['id'=>'22','price'=>'5.00']];
   $this->db->prepare('UPDATE external_event_links SET external_json=? WHERE trip_id=?')->execute([json_encode($d),$this->trip]);

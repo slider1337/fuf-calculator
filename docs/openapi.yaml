@@ -2382,6 +2382,36 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/TripWizardRequest'
+  /api/trips/{id}/participation-import:
+    post:
+      summary: Teilnahmen des verknüpften easyVerein-Termins manuell importieren
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: integer}
+      responses:
+        '200':
+          description: Anzahl verarbeiteter Teilnahmen
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [processed]
+                properties:
+                  processed: {type: integer, minimum: 0}
+        '401':
+          description: Anmeldung erforderlich
+        '403':
+          description: Fehlende Termin- oder Anmelderechte
+        '404':
+          description: Reise unbekannt
+        '409':
+          description: Reise gesperrt oder Terminverknüpfung ungültig
+        '429':
+          description: API-Limit erreicht
+        '503':
+          description: Anbieter nicht verfügbar
   /api/trips/{id}/participation-sync:
     get:
       summary: Teilnahmeaufträge, Konflikte und Klärfälle lesen

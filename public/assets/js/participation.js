@@ -5,12 +5,29 @@ function externalParticipantsHtml(data){
   const names={confirmed:'Angemeldet',pending:'Noch offen',cancelled:'Abgemeldet'};
   return `<h3>Teilnehmer aus easyVerein</h3><p class="help">${data.guestsAllowed?'Gäste sind für diesen Termin erlaubt. Eine zusätzliche Einzelfreigabe ist nicht nötig.':'Die Gästeeinstellung wird vom easyVerein-Termin übernommen.'}</p>${rows.some(p=>p.priceConflict)?'<p class="status-note is-error">Bei einzelnen Teilnahmen ist die Preisgruppe nicht eindeutig. Bitte die Preisgruppen in easyVerein prüfen.</p>':''}${rows.length?`<div class="event-table-wrap"><table class="tb"><thead><tr><th>Name</th><th>Person</th><th>Status</th></tr></thead><tbody>${rows.map(p=>`<tr><td>${escapeHtml(p.name||p.companionName||'Teilnehmer')}</td><td>${p.isCompanion||p.memberReference===null?'Gast':'easyVerein-Mitglied'}</td><td>${escapeHtml(names[p.status]||p.status)}</td></tr>`).join('')}</tbody></table></div>`:'<p>Noch keine Teilnahmen in easyVerein.</p>'}`;
 }
-async function loadParticipationStatus(trip,refresh=false){
+async function loadParticipationStatus(trip){
   const target=byId('participation-details');if(!target)return;
   if(!trip.capabilities.includes('term.manage')){target.textContent='Für den Teilnahmeabgleich fehlen die Terminrechte.';return;}
   const locked=!!trip.archivedAt||!!trip.closedAt;
-  const auto=refresh&&!locked&&trip.capabilities.includes('registration.manage');
-  const data=await api(`/api/trips/${trip.id}/participation-sync${auto?'/reconcile':''}`,auto?{method:'POST',body:JSON.stringify({allowRecent:true})}:{});if(state.currentTripId!==trip.id)return;
+  const data=await api(`/api/trips/${trip.id}/participation-sync`);
+  if(state.currentTripId!==trip.id)return;
+  if(data.manualImportOnly){
+    target.replaceChildren();
+    const button=document.createElement('button');
+    button.type='button';button.className='btn btn-o';button.textContent='Teilnahmen aus easyVerein importieren';
+    button.disabled=locked||!trip.capabilities.includes('registration.manage')||data.blockedReason==='confirmed_term_required';
+    const result=document.createElement('p');result.setAttribute('role','status');
+    target.append(button,result);
+    button.onclick=()=>performManagement(async()=>{
+      button.disabled=true;
+      try{
+        const report=await api(`/api/trips/${trip.id}/participation-import`,{method:'POST',body:'{}'});
+        result.textContent=report.processed+' Teilnahmen geprüft.';
+        await loadRegistrations(String(trip.id));
+      }finally{button.disabled=false;}
+    });
+    return;
+  }
   target.innerHTML=`${data.blockedReason?'<p class="status-note is-error">Die Teilnahme-Anbindung ist noch gesperrt. Es werden keine externen Anmeldungen oder Nachrichten erzeugt.</p>':''}<div class="event-toolbar"><button class="btn btn-o" type="button" id="participation-reconcile" ${data.blockedReason||locked?'disabled':''}>Teilnahmen abgleichen</button></div>${data.observation?`<p class="help">Letzter Abgleich: ${escapeHtml(new Date(data.observation.observedAt).toLocaleString('de-DE'))}</p>`:''}<div class="event-table-wrap"><table class="tb"><thead><tr><th>Auftrag / Person</th><th>Aktion / Zustand</th><th>Ergebnis</th></tr></thead><tbody>${data.jobs.map(j=>`<tr><td>#${j.id} · Buchung #${j.bookingId}<br>${escapeHtml(j.personName||'Person #'+j.personId)}${j.isGuest?' · Gast':''}<br><a href="#anmeldungen" data-participation-booking="${j.bookingId}">Buchung öffnen</a></td><td>${j.kind==='cancel'?'Storno':'Anmeldung'}<br><span class="chip ${j.status==='succeeded'?'c-green':j.status==='unknown'||j.status==='failed'?'c-red':'c-amber'}">${escapeHtml(participationStateLabels[j.status]||j.status)}</span></td><td>${escapeHtml(participationJobMessage(j))}${j.nextAttemptAt&&['pending','unknown'].includes(j.status)?`<p class="help">${j.status==='unknown'?'Nächster automatischer Abgleich (keine erneute Anmeldung)':'Nächster Übertragungsversuch'}: ${escapeHtml(new Date(j.nextAttemptAt*1000).toLocaleString('de-DE'))}</p>`:''}${j.status==='failed'&&j.errorCode!=='term_deleted'&&trip.capabilities.includes('registration.manage')&&!trip.archivedAt&&!trip.closedAt&&!data.blockedReason?`<br><button class="btn btn-o" type="button" data-participation-retry="${j.id}">${escapeHtml(j.personName||'Person #'+j.personId)} erneut übertragen</button>`:''}</td></tr>`).join('')||'<tr><td colspan="3">Noch keine Teilnahmeaufträge.</td></tr>'}</tbody></table></div><h3>Externe Abweichungen</h3>${(data.observation?.conflicts||[]).map((c,i)=>`<div class="status-note is-error"><b>${escapeHtml(participationField(c.field))}</b><p>Bisher geprüft: ${escapeHtml(participationValue(c.field,c.before))}<br>Extern: ${escapeHtml(participationValue(c.field,c.external))}</p>${!trip.archivedAt&&!trip.closedAt&&!c.field.startsWith('person:')?`<button class="btn btn-o" type="button" data-conflict-ack="${i}">Preisgruppen für neue Anmeldungen übernehmen</button>`:(!trip.archivedAt&&!trip.closedAt&&trip.capabilities.includes('registration.manage')&&c.field.startsWith('person:')?`<button class="btn btn-o" type="button" data-person-conflict="${escapeHtml(c.field.split(':')[1])}">Personenstand bewusst bestätigen</button>`:'<p>Zur Klärung einer abgeschlossenen/archivierten Reise ist eine begründete Wiederöffnung erforderlich.</p>')}</div>`).join('')||'<p class="help">Keine erkannten Abweichungen.</p>'}${externalParticipantsHtml(data)}`;
   target.querySelectorAll('[data-participation-booking]').forEach(link=>link.onclick=event=>{event.preventDefault();performManagement(()=>openBookingDetail(Number(link.dataset.participationBooking)));});
   byId('participation-reconcile').onclick=()=>performManagement(async()=>{await api(`/api/trips/${trip.id}/participation-sync/reconcile`,{method:'POST',body:'{}'});await loadParticipationStatus(trip);await loadRegistrations(String(trip.id));});
@@ -20,7 +37,6 @@ async function loadParticipationStatus(trip,refresh=false){
     showManagementModal('Externen Terminstand bestätigen',`<p>Diese Preisgruppen werden für zukünftige Anmeldungen übernommen. Bereits gebuchte Preise und die Reiseplanung bleiben erhalten.</p><p><strong>Bisher:</strong> ${escapeHtml(participationValue(field,conflict.before))}</p><p><strong>Übernehmen:</strong> ${escapeHtml(participationValue(field,conflict.external))}</p>`,async()=>{await api(`/api/trips/${trip.id}/participation-sync/acknowledge`,{method:'POST',body:JSON.stringify({revision:data.observation.revision,fields:[field],confirmed:true})});await loadParticipationStatus(trip);},'Terminstand bestätigen');
   });
   target.querySelectorAll('[data-person-conflict]').forEach(button=>button.onclick=()=>showManagementModal('Externen Personenstand bestätigen',`<p>Teilnahmestatus und der externe Preis werden bewusst bestätigt. Der ursprünglich gebuchte Preis bleibt erhalten.</p>`,async()=>{await api(`/api/trips/${trip.id}/participation-sync/persons/${button.dataset.personConflict}/resolve`,{method:'POST',body:JSON.stringify({revision:data.observation.revision,confirmed:true})});await loadParticipationStatus(trip);},'Personenstand bestätigen'));
-  if(auto)await loadRegistrations(String(trip.id));
 }
 function participationValue(field,value){
   if(field==='groups')return Array.isArray(value)&&value.length?value.map(g=>`${g.label||'Preisgruppe #'+g.id}: ${formatCurrency(Number(g.price))} (Nr. ${g.id})`).join('; '):'Keine Preisgruppen';

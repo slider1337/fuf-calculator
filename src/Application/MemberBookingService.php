@@ -43,12 +43,12 @@ final readonly class MemberBookingService {
  private function profile(MemberIdentity $identity,bool $display=false): array {
   return $this->checkedProfile(($display?($this->displayDirectory??$this->directory):$this->directory)->verifiedProfile($identity->memberReference),$identity);
  }
- /** @return array{contractVersion:string,route:string,tripId?:int,released?:bool} */
+ /** @return array{contractVersion:string,route:string,tripId?:int,released?:bool,wordpressWriter?:bool} */
  public function route(string $event): array {
   $id=$this->store->tripForEvent($event);
   if($id===false||$id===null||($this->access->metadata((int)$id)['registration_mode'])!=='easyverein')return ['contractVersion'=>'1.7.0','route'=>'legacy'];
   $settings=$this->store->settings((int)$id);$enabled=$settings!==false&&($settings['enabled']??0)===1;
-  return ['contractVersion'=>'1.7.0','route'=>'calculator','tripId'=>(int)$id,'released'=>(bool)$enabled];
+  return ['contractVersion'=>'1.7.0','route'=>'calculator','tripId'=>(int)$id,'released'=>(bool)$enabled,'wordpressWriter'=>getenv('FUF_BOOKING_OWNER') === 'wordpress'];
  }
  /** @param array<array-key,mixed> $q
   * @return array{items:list<array<array-key,mixed>>,nextCursor:?string} */

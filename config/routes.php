@@ -125,6 +125,7 @@ return static function (App $app): void {
     $app->put('/api/trips/{id:[0-9]+}/member-settings', [$member, 'configure']);
 
     $participation = \App\Infrastructure\Http\Controller\ParticipationController::class;
+    $app->post('/api/trips/{id:[0-9]+}/participation-import', [$participation, 'import']);
     $app->get('/api/trips/{id:[0-9]+}/participation-sync', [$participation, 'read']);
     $app->post('/api/trips/{id:[0-9]+}/participation-sync/clarifications/{externalId:[0-9]+}/assign', $wordpressOwnsBookings ? $wordpressBooking : [$participation, 'assign']);
     $app->post('/api/trips/{id:[0-9]+}/participation-sync/persons/{personId:[0-9]+}/resolve', $wordpressOwnsBookings ? $wordpressBooking : [$participation, 'resolvePerson']);

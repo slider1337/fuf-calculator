@@ -6,6 +6,7 @@ use App\Infrastructure\Http\Auth\AuthMiddleware;
 use App\Infrastructure\Http\Controller\ActualExpenseController;
 use App\Infrastructure\Http\Controller\AuthController;
 use App\Infrastructure\Http\Controller\RegistrationController;
+use App\Infrastructure\Http\Controller\TripInvoiceController;
 use App\Infrastructure\Http\Controller\SettingsController;
 use App\Infrastructure\Http\Controller\TripController;
 use App\Infrastructure\Http\Controller\UserController;
@@ -55,6 +56,8 @@ return static function (App $app): void {
     $app->get('/api/trips/{id}', [TripController::class, 'get']);
     $app->post('/api/trips/{id}/calculate', [TripController::class, 'calculate']);
 
+    $app->get('/api/trips/{id:[0-9]+}/invoices', [TripInvoiceController::class, 'preview']);
+    $app->post('/api/trips/{id:[0-9]+}/invoices', [TripInvoiceController::class, 'create']);
     $app->get('/api/trips/{id}/registrations', [RegistrationController::class, 'list']);
     $app->post('/api/trips/{id}/registrations', [RegistrationController::class, 'create']);
     $app->post('/api/trips/{id}/registrations/import', [RegistrationController::class, 'import']);

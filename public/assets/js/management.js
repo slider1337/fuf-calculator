@@ -257,6 +257,7 @@ window.addEventListener('beforeunload', event => { if ((typeof formDirty === 'fu
 
 function applyTripWriteControls() {
   const trip = state.currentTrip; if (!trip) { return; }
+  byId('trip-invoices')?.classList.toggle('d-none', state.currentUser?.role !== 'admin' || !!trip.archivedAt || !!trip.closedAt || !trip.id);
   const registrationReadOnly = !!trip.archivedAt || !!trip.closedAt || !hasTripCapability('registration.manage');
   for (const id of ['csv-upload-form','manual-registration-form']) { byId(id).querySelectorAll('input,select,textarea,button').forEach(e => e.disabled = registrationReadOnly || (id==='csv-upload-form'&&tripUsesEasyVerein(trip)) || (e.id==='booking-contact'&&!tripUsesEasyVerein(trip))); }
   for (const id of ['recalculate-billings-btn','delete-registrations-btn']) { byId(id).disabled = registrationReadOnly || (id === 'delete-registrations-btn' && typeof bookingUI !== 'undefined' && bookingUI.items.some(b => b.managed)); }

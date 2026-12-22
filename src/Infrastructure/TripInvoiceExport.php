@@ -5,11 +5,13 @@ namespace App\Infrastructure;
 
 use App\Application\{AccessException, AccessPolicy, Input};
 use App\Domain\Form\Decimal;
+use App\Domain\Service\RegistrationBillingService;
 use App\Infrastructure\Persistence\StoredRow;
 use PDO;
 
 /**
- * @phpstan-type Charge array{key:string,member:string,name:string,title:string,cents:int,problem:string,version:string,status:string,address:string,description:string}
+ * @phpstan-type Item array{name:string,cents:int}
+ * @phpstan-type Charge array{key:string,member:string,name:string,title:string,items:list<Item>,cents:int,problem:string,version:string,status:string,address:string,description:string}
  */
 final readonly class TripInvoiceExport
 {
@@ -34,6 +36,38 @@ final readonly class TripInvoiceExport
     {
         $this->policy->admin();
         $this->policy->trip($trip, 'registration.manage', true);
+    }
+
+    /**
+     * Billing persists each base price followed by its optional spa tax adjustment.
+     * Match in participant order so even identical names retain separate prices.
+     * @param list<array<string,scalar|null>> $lines
+     * @param list<string> $names
+     * @return list<Item>
+     */
+    private function billingItems(array $lines, array $names): array
+    {
+        $items = [];
+        $index = 0;
+        foreach ($names as $name) {
+            $base = $lines[$index++] ?? null;
+            if (!$base || $base['participant_name'] !== $name ||
+                !in_array($base['category_type'], ['ADULT','ADULT_DOUBLE','ADULT_MULTI','CHILD'], true)) {
+                return [];
+            }
+            $cents = (int)round((float)$base['price'] * 100);
+            $next = $lines[$index] ?? null;
+            if ($next && in_array($next['category_type'], [
+                RegistrationBillingService::CATEGORY_SPA_TAX,
+                RegistrationBillingService::CATEGORY_SPA_TAX_CREDIT,
+            ], true)) {
+                if ($next['participant_name'] !== $name) return [];
+                $cents += (int)round((float)$next['price'] * 100);
+                $index++;
+            }
+            $items[] = ['name'=>$name,'cents'=>$cents];
+        }
+        return $index === count($lines) ? $items : [];
     }
 
     /** @param list<array<array-key,mixed>> $records
@@ -69,6 +103,14 @@ final readonly class TripInvoiceExport
             $key = 'registration-'.$row['id'];
             if ($only === null || $only === $key) $groups[$key][] = $row;
         }
+        $billing = $this->db->prepare('SELECT b.registration_id,b.participant_name,b.category_type,b.price
+            FROM registration_billing_items b JOIN registrations r ON r.id=b.registration_id
+            WHERE r.trip_id=? AND r.managed_booking=0 ORDER BY b.id');
+        $billing->execute([$trip]);
+        $lines = [];
+        foreach (StoredRow::fetchAll($billing) as $line) {
+            $lines['registration-'.$line['registration_id']][] = $line;
+        }
         $charges = [];
         foreach ($groups as $key=>$rows) {
             $first = $rows[0];
@@ -86,7 +128,8 @@ final readonly class TripInvoiceExport
             } elseif ($first['participation_status'] !== 'confirmed') {
                 $problem = 'Erster Teilnehmer ist nicht bestätigt';
             }
-            $cents = 0;
+            $names = array_values(array_map(static fn(array $p): string => (string)$p['name'], $confirmed));
+            $items = [];
             if ($first['managed_booking']) {
                 foreach ($confirmed as $p) {
                     $price = Decimal::normalize($p['external_price']);
@@ -95,18 +138,24 @@ final readonly class TripInvoiceExport
                         $problem = $problem ?: 'Bestätigten Preis aus easyVerein importieren';
                         break;
                     }
-                    $cents += (int)round((float)$price*100);
+                    $items[] = ['name'=>(string)$p['name'],'cents'=>(int)round((float)$price*100)];
                 }
             } else {
-                $cents = (int)round((float)$first['billing_total']*100);
+                $items = $this->billingItems($lines[$key] ?? [], $names);
+            }
+            $cents = array_sum(array_column($items,'cents'));
+            if (count($items)!==count($names) || (!$first['managed_booking'] && $cents!==(int)round((float)$first['billing_total']*100))) {
+                $problem = $problem ?: 'Einzelpreise fehlen oder passen nicht zur Abrechnung. Bitte neu berechnen.';
+                $items = [];
+                $cents = 0;
             }
             if ($cents<=0) $problem = $problem ?: 'Kein positiver Betrag – Abrechnung prüfen';
             $charges[] = [
                 'key'=>$key, 'member'=>$id, 'name'=>$recipient['name'] ?? (string)$first['name'],
-                'address'=>$recipient['address'] ?? '', 'title'=>implode(', ',array_column($confirmed,'name')),
+                'address'=>$recipient['address'] ?? '', 'title'=>implode(', ',$names),'items'=>$items,
                 'description'=>$first['trip_name'].' · '.$first['start_date'].' · FuF-'.$trip.'-'.$first['id'],
                 'cents'=>$cents, 'problem'=>$problem, 'status'=>$used[$key] ?? '',
-                'version'=>hash('sha256',json_encode([$rows,$id,$recipient],JSON_THROW_ON_ERROR)),
+                'version'=>hash('sha256',json_encode([$rows,$id,$recipient,$items],JSON_THROW_ON_ERROR)),
             ];
         }
         return $charges;
@@ -133,8 +182,10 @@ final readonly class TripInvoiceExport
             return json_encode(['related_address'=>(int)$charge['address'],'kind'=>'revenue','is_draft'=>true,
                 'date'=>(new \DateTimeImmutable('now', new \DateTimeZone('Europe/Berlin')))->format('Y-m-d'),
                 'description'=>$charge['description'],'gross'=>true,'total_price'=>$price,
-                'invoice_items'=>[['title'=>$charge['description'],'description'=>$charge['title'],
-                    'quantity'=>'1','gross'=>true,'unit_price'=>$price]]], JSON_THROW_ON_ERROR);
+                'invoice_items'=>array_map(static fn(array $item): array => [
+                    'title'=>$item['name'],'description'=>$charge['description'],
+                    'quantity'=>'1','gross'=>true,'unit_price'=>number_format($item['cents']/100,2,'.',''),
+                ], $charge['items'])], JSON_THROW_ON_ERROR);
         });
 
         try {

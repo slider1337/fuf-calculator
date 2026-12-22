@@ -11,7 +11,7 @@ use PDO;
 
 /**
  * @phpstan-type Item array{name:string,cents:int}
- * @phpstan-type Charge array{key:string,member:string,name:string,title:string,items:list<Item>,cents:int,problem:string,version:string,status:string,address:string,description:string}
+ * @phpstan-type Charge array{key:string,member:string,name:string,title:string,items:list<Item>,cents:int,problem:string,version:string,status:string,deletedDraft:string,invoiceNotice:string,address:string,description:string}
  */
 final readonly class TripInvoiceExport
 {
@@ -29,7 +29,53 @@ final readonly class TripInvoiceExport
     {
         $this->authorize($trip);
         $records = EasyVereinData::collection(new EasyVereinReadHttpClient($this->api), 'member/', ['query'=>self::QUERY]);
-        return ['charges'=>$this->snapshot($trip,$records)];
+        $charges = $this->snapshot($trip,$records);
+        $ids = array_values(array_filter(array_column($charges,'status'),static fn(string $id): bool => $id!=='' && $id!=='?'));
+        foreach (array_chunk($ids,50) as $batch) {
+            $states = $this->invoiceStates($batch);
+            foreach ($charges as $index=>$charge) {
+                $id = $charge['status'];
+                if (!in_array($id,$batch,true)) continue;
+                $state = $states[$id] ?? 'unknown';
+                if ($state==='deleted') {
+                    $charges[$index]['deletedDraft'] = $id;
+                    $charges[$index]['status'] = '';
+                } elseif ($state==='unknown') {
+                    $charges[$index]['invoiceNotice'] = 'Löschung nicht bestätigt. Bitte in easyVerein prüfen und Status aktualisieren.';
+                }
+            }
+        }
+        return ['charges'=>$charges];
+    }
+
+    /**
+     * Only a matching draft in the wastebasket proves deletion. Absence, lost
+     * access and provider errors must never release the duplicate guard.
+     * @param list<string> $ids
+     * @return array<int|string,string>
+     */
+    private function invoiceStates(array $ids): array
+    {
+        $reader = new EasyVereinReadHttpClient($this->api);
+        $states = [];
+        try {
+            $query = ['id__in'=>implode(',', $ids),'query'=>'{id,is_draft}'];
+            foreach (EasyVereinData::collection($reader,'invoice/',$query) as $row) {
+                $states[EasyVereinData::id($row['id'] ?? null,'invoice')] = 'active';
+            }
+            $missing = array_diff($ids,array_keys($states));
+            if ($missing) {
+                $query['id__in'] = implode(',', $missing);
+                foreach (EasyVereinData::collection($reader,'wastebasket/invoice/',$query) as $row) {
+                    $id = EasyVereinData::id($row['id'] ?? null,'invoice');
+                    if (!in_array($id,$missing,true)) continue;
+                    $states[$id] = !isset($states[$id]) && ($row['is_draft'] ?? null)===true ? 'deleted' : 'unknown';
+                }
+            }
+        } catch (AccessException) {
+            return [];
+        }
+        return $states;
     }
 
     private function authorize(int $trip): void
@@ -154,8 +200,8 @@ final readonly class TripInvoiceExport
                 'key'=>$key, 'member'=>$id, 'name'=>$recipient['name'] ?? (string)$first['name'],
                 'address'=>$recipient['address'] ?? '', 'title'=>implode(', ',$names),'items'=>$items,
                 'description'=>$first['trip_name'].' · '.$first['start_date'].' · FuF-'.$trip.'-'.$first['id'],
-                'cents'=>$cents, 'problem'=>$problem, 'status'=>$used[$key] ?? '',
-                'version'=>hash('sha256',json_encode([$rows,$id,$recipient,$items],JSON_THROW_ON_ERROR)),
+                'cents'=>$cents, 'problem'=>$problem, 'status'=>$used[$key] ?? '', 'deletedDraft'=>'', 'invoiceNotice'=>'',
+                'version'=>hash('sha256',json_encode([$rows,$id,$recipient,$items,$used[$key] ?? ''],JSON_THROW_ON_ERROR)),
             ];
         }
         return $charges;
@@ -169,12 +215,25 @@ final readonly class TripInvoiceExport
         $record = (new EasyVereinReadHttpClient($this->api))->get("member/$id/", ['query'=>self::QUERY]);
         if (EasyVereinData::id($record['id'] ?? null,'member')!==$id) throw new AccessException('recipient_changed',409);
 
+        $previous = $this->db->prepare('SELECT invoice_id FROM trip_invoice_exports WHERE trip_id=? AND source_key=?');
+        $previous->execute([$trip,$key]);
+        $old = $previous->fetchColumn();
+        if ($old!==false && (!is_string($old) || ($this->invoiceStates([$old])[$old] ?? '')!=='deleted')) {
+            throw new AccessException('invoice_changed',409);
+        }
+        $replacement = $old===false ? '' : $old;
+
         // Reserve before POST. A crash or lost response leaves the entry locked for review.
-        $body = $this->policy->writeTrip($trip, 'registration.manage', function () use ($trip,$key,$version,$record): string {
+        $body = $this->policy->writeTrip($trip, 'registration.manage', function () use ($trip,$key,$version,$record,$replacement): string {
             $this->policy->admin();
             $charge = $this->snapshot($trip,[$record],$key)[0] ?? null;
-            if (!$charge || $charge['problem']!=='' || $charge['version']!==$version || $charge['status']!=='') {
+            if (!$charge || $charge['problem']!=='' || $charge['version']!==$version || $charge['status']!==$replacement) {
                 throw new AccessException('invoice_changed',409);
+            }
+            if ($replacement!=='') {
+                $remove = $this->db->prepare('DELETE FROM trip_invoice_exports WHERE trip_id=? AND source_key=? AND invoice_id=?');
+                $remove->execute([$trip,$key,$replacement]);
+                if ($remove->rowCount()!==1) throw new AccessException('invoice_changed',409);
             }
             $reserve = $this->db->prepare('INSERT INTO trip_invoice_exports(trip_id,address,source_key,actor_id,created_at) VALUES(?,?,?,?,?)');
             $reserve->execute([$trip,$charge['address'],$key,$this->policy->actorId(),gmdate(DATE_ATOM)]);
@@ -191,14 +250,14 @@ final readonly class TripInvoiceExport
         try {
             $response = $this->api->request('POST','https://easyverein.com/api/v3.0/invoice/create-invoice/', $body);
             if (in_array($response->status,[400,401,403,429],true)) {
-                return $this->reject($trip,$key,(string)$response->status);
+                return $this->reject($trip,$key,$replacement,(string)$response->status);
             }
             if (!in_array($response->status,[200,201],true) || !is_string($response->body)) return ['status'=>'unknown'];
             $result = Input::map(json_decode($response->body,true,64,JSON_THROW_ON_ERROR));
             $invoice = EasyVereinData::id($result['id'] ?? null,'invoice');
             if (($result['is_draft'] ?? null)!==true) return ['status'=>'unknown'];
         } catch (\Throwable $e) {
-            if ($e instanceof AccessException && $e->error==='provider_rate_limited') return $this->reject($trip,$key,'429');
+            if ($e instanceof AccessException && $e->error==='provider_rate_limited') return $this->reject($trip,$key,$replacement,'429');
             return ['status'=>'unknown'];
         }
         $this->db->prepare('UPDATE trip_invoice_exports SET invoice_id=? WHERE trip_id=? AND source_key=?')->execute([$invoice,$trip,$key]);
@@ -206,9 +265,14 @@ final readonly class TripInvoiceExport
     }
 
     /** @return array{status:string} */
-    private function reject(int $trip,string $key,string $reason): array
+    private function reject(int $trip,string $key,string $replacement,string $reason): array
     {
-        $this->db->prepare('DELETE FROM trip_invoice_exports WHERE trip_id=? AND source_key=? AND invoice_id IS NULL')->execute([$trip,$key]);
+        if ($replacement==='') {
+            $this->db->prepare('DELETE FROM trip_invoice_exports WHERE trip_id=? AND source_key=? AND invoice_id IS NULL')->execute([$trip,$key]);
+        } else {
+            $this->db->prepare('UPDATE trip_invoice_exports SET invoice_id=? WHERE trip_id=? AND source_key=? AND invoice_id IS NULL')
+                ->execute([$replacement,$trip,$key]);
+        }
         return ['status'=>$reason];
     }
 }

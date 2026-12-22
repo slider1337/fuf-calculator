@@ -13,7 +13,11 @@ final class TripInvoiceTest extends ApiTestCase
         ['id'=>8,'contact_details'=>['id'=>81,'name'=>'Lisa Test','date_of_birth'=>'2015-04-08']],
     ];
     private array $posts = [];
+    private array $active = [['id'=>91,'is_draft'=>true]];
+    private array $trash = [];
+    private int $readStatus = 200;
     private int $status = 200;
+    private int $invoiceId = 91;
     private string $path;
     private \PDO $db;
 
@@ -25,11 +29,15 @@ final class TripInvoiceTest extends ApiTestCase
         $api = new EasyVereinApi(new EasyVereinTokenStore(getenv('DB_PATH').'.token','fake'),null,
             function ($method,$url,$token,$body) {
                 if ($method==='GET') {
+                    if (str_contains($url,'/invoice/')) {
+                        $rows = str_contains($url,'/wastebasket/') ? $this->trash : $this->active;
+                        return new EasyVereinResponse($this->readStatus,json_encode(['results'=>$rows,'next'=>null]));
+                    }
                     $data = str_contains($url,'/member/7/') ? $this->members[0] : ['results'=>$this->members,'next'=>null];
                     return new EasyVereinResponse(200,json_encode($data));
                 }
                 $this->posts[] = [ $url,json_decode($body,true) ];
-                return new EasyVereinResponse($this->status,'{"id":91,"is_draft":true}');
+                return new EasyVereinResponse($this->status,json_encode(['id'=>$this->invoiceId,'is_draft'=>true]));
             });
         $container->set(TripInvoiceExport::class,new TripInvoiceExport($this->db,$container->get(AccessPolicy::class),$api));
         $trip = json_decode((string)$this->dispatch('POST','/api/trips',$this->validTripPayload())->getBody(),true)['id'];
@@ -129,5 +137,45 @@ final class TripInvoiceTest extends ApiTestCase
         self::assertSame([],$this->posts);
         $this->dispatch('POST',$this->path,$this->preview());
         self::assertSame(['96.00','54.00'],array_column($this->posts[0][1]['invoice_items'],'unit_price'));
+    }
+
+    public function testDeletedDraftBecomesSelectableAndRestorationStopsReplacement(): void
+    {
+        $this->dispatch('POST',$this->path,$this->preview());
+        $this->active=[];
+        $this->trash=[['id'=>91,'is_draft'=>true]];
+        $row=$this->preview();
+        self::assertSame('',$row['status']);
+        self::assertSame('91',$row['deletedDraft']);
+        $this->active=$this->trash;
+        $this->trash=[];
+        self::assertSame(409,$this->dispatch('POST',$this->path,$row)->getStatusCode());
+        self::assertCount(1,$this->posts);
+        $this->trash=$this->active;
+        $this->active=[];
+        $this->status=400;
+        $this->dispatch('POST',$this->path,$this->preview());
+        self::assertSame('91',$this->preview()['deletedDraft']);
+        $this->status=200;
+        $this->invoiceId=92;
+        $this->dispatch('POST',$this->path,$this->preview());
+        self::assertCount(3,$this->posts);
+        $this->active=[['id'=>92,'is_draft'=>true]];
+        self::assertSame('92',$this->preview()['status']);
+        self::assertCount(1,$this->db->query('SELECT * FROM trip_invoice_exports')->fetchAll());
+    }
+
+    public function testNoUnlockForMissingFinalOrUnverifiableInvoices(): void
+    {
+        $this->dispatch('POST',$this->path,$this->preview());
+        $this->active=[];
+        foreach ([[],[['id'=>91,'is_draft'=>false]],[['id'=>92,'is_draft'=>true]]] as $trash) {
+            $this->trash=$trash;
+            self::assertSame('91',$this->preview()['status']);
+        }
+        $this->trash=[['id'=>91,'is_draft'=>true]];
+        $this->readStatus=403;
+        self::assertSame('91',$this->preview()['status']);
+        self::assertCount(1,$this->posts);
     }
 }

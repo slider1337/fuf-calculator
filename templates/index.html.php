@@ -320,6 +320,7 @@ $assetVersion = static fn (string $path): string => substr(hash_file('sha256', _
                             <div id="invoice-rows"></div>
                             <div class="position-sticky bottom-0 bg-white py-2">
                                 <div id="invoice-summary" role="status"></div>
+                                <button type="button" class="btn btn-g" id="invoice-refresh" disabled>Status aktualisieren</button>
                                 <button type="button" class="btn btn-g" id="invoice-all" disabled>Alle auswählen</button>
                                 <button type="button" class="btn btn-p" id="invoice-create" disabled>Auswahl als Entwürfe erstellen</button>
                             </div>

@@ -5,6 +5,12 @@ document.getElementById('trip-invoices')?.addEventListener('click', async () => 
   const dialog = byId('invoice-dialog'), rows = byId('invoice-rows');
   const summary = byId('invoice-summary'), submit = byId('invoice-create');
   const all = byId('invoice-all'), close = byId('invoice-close');
+  const refresh = byId('invoice-refresh');
+  refresh.disabled = true;
+  refresh.onclick = () => {
+    dialog.close();
+    byId('trip-invoices').click();
+  };
   let busy = false;
   close.onclick = () => dialog.close();
   dialog.oncancel = e => { if (busy) e.preventDefault(); };
@@ -18,10 +24,12 @@ document.getElementById('trip-invoices')?.addEventListener('click', async () => 
   try {
     data = await api(url);
   } catch (error) {
+    if (active()) refresh.disabled = false;
     if (active()) summary.textContent = 'Vorschau nicht verfügbar. easyVerein-Zugang und API-Limit prüfen.';
     return;
   }
   if (!active()) return;
+  refresh.disabled = false;
 
   function render() {
     rows.replaceChildren();
@@ -59,8 +67,9 @@ document.getElementById('trip-invoices')?.addEventListener('click', async () => 
       if (!group.items.length) card.append(group.title);
       const result = document.createElement('div');
       result.setAttribute('role','status');
-      result.textContent = group.problem;
+      result.textContent = group.problem || (group.deletedDraft ? 'Entwurf ' + group.deletedDraft + ' im Papierkorb. Neuer Entwurf möglich.' : '');
       if (group.status) result.textContent = group.status === '?' ? 'Status offen – in easyVerein prüfen.' : 'Bereits erstellt · ID ' + group.status;
+      if (group.invoiceNotice) result.textContent = 'ID ' + group.status + ' · ' + group.invoiceNotice;
       card.append(result);
       rows.append(card);
       choices.push({box,group,result});
@@ -74,7 +83,7 @@ document.getElementById('trip-invoices')?.addEventListener('click', async () => 
     submit.onclick = async () => {
       const selected = update();
       if (busy || !selected.length || !confirm(summary.textContent + ' – Entwürfe in easyVerein erstellen?')) return;
-      busy = close.disabled = submit.disabled = all.disabled = true;
+      busy = refresh.disabled = close.disabled = submit.disabled = all.disabled = true;
       rows.inert = true;
       let count = 0;
       for (const {box,group,result} of selected) {
@@ -101,8 +110,8 @@ document.getElementById('trip-invoices')?.addEventListener('click', async () => 
         box.disabled = true;
         count++;
       }
-      summary.textContent = count + ' von ' + selected.length + ' erstellt. Für weitere Rechnungen Vorschau neu öffnen.';
-      busy = close.disabled = false;
+      summary.textContent = count + ' von ' + selected.length + ' erstellt. Für weitere Rechnungen Status aktualisieren.';
+      busy = refresh.disabled = close.disabled = false;
       rows.inert = false;
       rows.querySelectorAll('button,select,input').forEach(el => el.disabled = true);
     };

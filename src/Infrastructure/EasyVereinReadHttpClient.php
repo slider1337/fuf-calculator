@@ -11,7 +11,7 @@ final readonly class EasyVereinReadHttpClient implements EasyVereinReadClient {
   */
  public function get(string $path,array $query=[]): array {
   if(!$this->configured()){throw new AccessException('easyverein_credentials_missing',503);}
-  if(!preg_match('~^(?:calendar|member|contact-details|event|price-group|participation|participation-price-group)/(?:[1-9][0-9]{0,18}/)?$~D',$path)){throw new \InvalidArgumentException('Provider read path is not allowed');}
+  if(!preg_match('~^(?:invoice|wastebasket/invoice|calendar|member|contact-details|event|price-group|participation|participation-price-group)/(?:[1-9][0-9]{0,18}/)?$~D',$path)){throw new \InvalidArgumentException('Provider read path is not allowed');}
   $url='https://easyverein.com/api/v3.0/'.$path;
   if($query){$url.='?'.http_build_query($query,'','&',PHP_QUERY_RFC3986);}
   try{$response=$this->api->request('GET',$url);}

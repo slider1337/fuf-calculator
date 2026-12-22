@@ -310,6 +310,20 @@ $assetVersion = static fn (string $path): string => substr(hash_file('sha256', _
                 </div>
                 <div class="collapse show" id="registrations-section-body">
                     <div class="sec-b">
+                        <button type="button" class="btn btn-p mb-3 d-none" id="trip-invoices">Reiserechnungen in easyVerein erstellen</button>
+                        <dialog id="invoice-dialog" aria-labelledby="invoice-title" class="border-0 rounded-3 shadow p-3" style="width:min(48rem,96vw)">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <h2 class="h5" id="invoice-title">Reiserechnungen vor Reiseantritt</h2>
+                                <button type="button" class="btn-close" aria-label="Schließen" id="invoice-close"></button>
+                            </div>
+                            <p>Je Anmeldung entsteht ein Entwurf für den ersten Teilnehmer. Kein automatischer Versand. Bitte prüfe, ob bereits außerhalb von Calc Rechnungen erstellt wurden.</p>
+                            <div id="invoice-rows"></div>
+                            <div class="position-sticky bottom-0 bg-white py-2">
+                                <div id="invoice-summary" role="status"></div>
+                                <button type="button" class="btn btn-g" id="invoice-all" disabled>Alle auswählen</button>
+                                <button type="button" class="btn btn-p" id="invoice-create" disabled>Auswahl als Entwürfe erstellen</button>
+                            </div>
+                        </dialog>
                         <div id="registrations-summary" class="fuf-grid fuf-grid-3 d-none">
                             <div class="kpi">
                                 <span>Anmeldungen</span>
@@ -1260,6 +1274,7 @@ $assetVersion = static fn (string $path): string => substr(hash_file('sha256', _
 <script src="/assets/js/trip-editor.js?v=<?= $assetVersion('/assets/js/trip-editor.js') ?>"></script>
 <script src="/assets/js/navigation.js?v=<?= $assetVersion('/assets/js/navigation.js') ?>"></script>
 <script src="/assets/js/trips.js?v=<?= $assetVersion('/assets/js/trips.js') ?>"></script>
+<script src="/assets/js/trip-invoices.js?v=<?= $assetVersion('/assets/js/trip-invoices.js') ?>"></script>
 <script src="/assets/js/registrations.js?v=<?= $assetVersion('/assets/js/registrations.js') ?>"></script>
 <script src="/assets/js/settlement.js?v=<?= $assetVersion('/assets/js/settlement.js') ?>"></script>
 <script src="/assets/js/administration.js?v=<?= $assetVersion('/assets/js/administration.js') ?>"></script>

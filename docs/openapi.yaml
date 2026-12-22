@@ -447,6 +447,28 @@ paths:
           description: Fähigkeit fehlt
         '409':
           description: Abgerechnete Reise gesperrt
+  /api/trips/{id}/invoices:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    get:
+      summary: Reiserechnungen mit erstem Teilnehmer als Empfänger prüfen (Admin)
+      responses:
+        '200': {description: Vorschau mit charges und Sperrgründen für 15 Minuten gültig}
+    post:
+      summary: Einen ausgewählten Entwurf in easyVerein erstellen (Admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, version]
+              properties:
+                key: {type: string}
+                version: {type: string}
+      responses:
+        '200': {description: Status created mit ID oder Ablehnung oder unknown bei unklarem Ausgang}
+        '409': {description: Vorschau ungültig oder Rechnung bereits reserviert}
   /api/trips/{id}/registrations/recalculate:
     post:
       summary: Abrechnungen aller Anmeldungen neu berechnen

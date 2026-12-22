@@ -58,6 +58,12 @@ return static function (): ContainerInterface {
         App\Infrastructure\EasyVereinApi::class => autowire()->constructorParameter('enabled', getenv('FUF_BOOKING_OWNER') !== 'wordpress'),
         App\Application\Port\EasyVereinReadClient::class => autowire(App\Infrastructure\EasyVereinReadHttpClient::class),
         App\Application\Port\EasyVereinWriteClient::class => factory(static fn(ContainerInterface $c) => new App\Infrastructure\EasyVereinWriteHttpClient(\App\Infrastructure\ContainerServices::get($c,App\Application\Port\EasyVereinReadClient::class),\App\Infrastructure\ContainerServices::get($c,App\Infrastructure\EasyVereinApi::class),getenv('EASYVEREIN_WRITE_MODE') ?: 'off',\App\Infrastructure\ContainerServices::get($c,App\Infrastructure\ParticipationFeed::class))),
+        App\Infrastructure\TripInvoiceExport::class => autowire()->constructorParameter('api', factory(static function (ContainerInterface $c): App\Infrastructure\EasyVereinApi {
+            return new App\Infrastructure\EasyVereinApi(
+                App\Infrastructure\ContainerServices::get($c, App\Infrastructure\EasyVereinTokenStore::class),
+                App\Infrastructure\ContainerServices::get($c, App\Infrastructure\ProviderRequestBudget::class)
+            );
+        })),
         App\Infrastructure\Http\Controller\ParticipationController::class => autowire()->constructorParameter('importReader', factory(static function (ContainerInterface $c): App\Infrastructure\EasyVereinParticipationAdapter {
             $api = new App\Infrastructure\EasyVereinApi(
                 App\Infrastructure\ContainerServices::get($c, App\Infrastructure\EasyVereinTokenStore::class),

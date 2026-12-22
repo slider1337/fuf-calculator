@@ -47,9 +47,16 @@ document.getElementById('trip-invoices')?.addEventListener('click', async () => 
       box.disabled = !!group.status || !!group.problem || group.cents <= 0;
       label.append(box, group.name + ' · ' + formatCurrency(group.cents/100));
       card.append(label);
-      const info = document.createElement('div');
-      info.textContent = group.title;
-      card.append(info);
+      for (const item of group.items) {
+        const line = document.createElement('div');
+        line.className = 'd-flex justify-content-between gap-2';
+        const price = document.createElement('span');
+        price.className = 'text-nowrap';
+        price.textContent = formatCurrency(item.cents / 100);
+        line.append(item.name, price);
+        card.append(line);
+      }
+      if (!group.items.length) card.append(group.title);
       const result = document.createElement('div');
       result.setAttribute('role','status');
       result.textContent = group.problem;

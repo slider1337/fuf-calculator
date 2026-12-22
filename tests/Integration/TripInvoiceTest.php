@@ -66,6 +66,11 @@ final class TripInvoiceTest extends ApiTestCase
         self::assertStringEndsWith('/invoice/create-invoice/',$url);
         self::assertSame(71,$payload['related_address']);
         self::assertTrue($payload['is_draft']);
+        self::assertSame(['Max Test','Lisa Test'],array_column($payload['invoice_items'],'title'));
+        self::assertSame(['1','1'],array_column($payload['invoice_items'],'quantity'));
+        self::assertSame($row['items'],array_map(static fn($item)=>[
+            'name'=>$item['title'],'cents'=>(int)round(100*$item['unit_price'])
+        ],$payload['invoice_items']));
         self::assertSame('91',$this->preview()['status']);
         self::assertSame($this->preview()['cents'],(int)round(100*$payload['total_price']));
     }
@@ -87,6 +92,8 @@ final class TripInvoiceTest extends ApiTestCase
         $row=$this->preview();
         $this->db->exec('UPDATE registrations SET billing_total=123.45');
         self::assertSame(409,$this->dispatch('POST',$this->path,$row)->getStatusCode());
+        self::assertNotEmpty($this->preview()['problem']);
+        $this->db->exec('UPDATE registrations SET billing_total=(SELECT SUM(price) FROM registration_billing_items)');
         $this->status=400;
         $this->dispatch('POST',$this->path,$this->preview());
         self::assertSame('',$this->preview()['status']);
@@ -100,8 +107,27 @@ final class TripInvoiceTest extends ApiTestCase
     {
         $this->db->exec("UPDATE registrations SET managed_booking=1;
             UPDATE registration_participants SET external_price='23.45',external_reference=id,sync_status='synced'");
-        self::assertSame(4690,$this->preview()['cents']);
+        $row=$this->preview();
+        self::assertSame(4690,$row['cents']);
+        $this->dispatch('POST',$this->path,$row);
+        self::assertSame(['23.45','23.45'],array_column($this->posts[0][1]['invoice_items'],'unit_price'));
         $this->db->exec("UPDATE registration_participants SET participation_status='cancelled' WHERE name='Max Test'");
         self::assertNotEmpty($this->preview()['problem']);
+    }
+
+    public function testTaxCorrectionsStayWithEachPersonAndChangedSplitInvalidatesPreview(): void
+    {
+        $this->db->exec("UPDATE registrations SET billing_total=150;
+            DELETE FROM registration_billing_items;
+            INSERT INTO registration_billing_items(registration_id,participant_name,category_type,price) VALUES
+            (1,'Max Test','ADULT_MULTI',100),(1,'Max Test','SPA_TAX_CREDIT',-2),
+            (1,'Lisa Test','CHILD',50),(1,'Lisa Test','SPA_TAX',2)");
+        $row=$this->preview();
+        self::assertSame([9800,5200],array_column($row['items'],'cents'));
+        $this->db->exec("UPDATE registration_billing_items SET price=price*2 WHERE category_type LIKE 'SPA_TAX%'");
+        self::assertSame(409,$this->dispatch('POST',$this->path,$row)->getStatusCode());
+        self::assertSame([],$this->posts);
+        $this->dispatch('POST',$this->path,$this->preview());
+        self::assertSame(['96.00','54.00'],array_column($this->posts[0][1]['invoice_items'],'unit_price'));
     }
 }
